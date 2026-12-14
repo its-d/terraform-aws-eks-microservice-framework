@@ -1,0 +1,3 @@
+# Reviewed non-secret EFS access-point identifier in historical documentation.
+# Scope is this exact historical finding only, not this file or future commits.
+f53f3039c78d2ab164f47b661ab904ae3a685e99:modules/grafana/README.md:generic-api-key:66

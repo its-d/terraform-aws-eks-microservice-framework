@@ -1,3 +1,5 @@
+> Historical repository inventory. It does not describe the current hardening branch; use README.md and docs/ for current behavior.
+
 # repo-breakdown.md
 **Repository:** terraform-aws-eks-microservice-framework
 **Generated:** 2025-02-24

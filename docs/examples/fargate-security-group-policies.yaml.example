@@ -1,0 +1,28 @@
+# Replace both placeholders with separate security groups in the cluster VPC.
+apiVersion: vpcresources.k8s.aws/v1beta1
+kind: SecurityGroupPolicy
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+      app.kubernetes.io/instance: grafana
+  securityGroups:
+    groupIds:
+      - REPLACE_WITH_GRAFANA_SECURITY_GROUP_ID
+---
+apiVersion: vpcresources.k8s.aws/v1beta1
+kind: SecurityGroupPolicy
+metadata:
+  name: aws-load-balancer-controller
+  namespace: kube-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: aws-load-balancer-controller
+      app.kubernetes.io/instance: aws-load-balancer-controller
+  securityGroups:
+    groupIds:
+      - REPLACE_WITH_CONTROLLER_SECURITY_GROUP_ID

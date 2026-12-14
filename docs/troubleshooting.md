@@ -1,152 +1,21 @@
-# 🩺 Troubleshooting
+# Troubleshooting
 
-Common issues with steps to diagnose and resolve.
+## Configuration or validation failures
 
----
+Copy and edit the example inputs. `public_access_cidrs` is required; the documentation-only address must be replaced. World-open and empty CIDRs are rejected. Both Grafana secret ARNs must be set together, or both empty to disable Grafana. Public ingress additionally requires HTTPS and a valid ACM ARN in the configured region.
 
-## Load Balancer Not Creating or Service Stuck in Pending
+Run `make init-test` and `make validate` for backend-disabled static checks. Run `make init` again before using a real remote backend. Do not disable validation to bypass an invalid configuration. If your profile cannot reach the actual EKS API, Terraform's Helm/Kubernetes operations cannot complete; fix deliberate network access rather than opening the API to the world.
 
-Symptoms
-- Service remains in `Pending`.
-- No NLB/ALB visible in AWS console.
+## Grafana access
 
-Checks & Fixes
-- Check controller logs:
-```bash
-kubectl -n kube-system logs -l app.kubernetes.io/name=aws-load-balancer-controller
-```
-- Ensure the IRSA role policy includes ELB permissions (see modules/iam_irsa/policies).
-- Confirm Service annotations such as:
-  - `service.beta.kubernetes.io/aws-load-balancer-type: "nlb"`
-  - correct port/targetPort values.
-- Re-apply Terraform/Helm for controller if IAM policy was updated.
+By default there is no public ingress. Check the intended Kubernetes context, then use `kubectl -n monitoring port-forward svc/grafana 3000:80` and open localhost. If Grafana is absent, confirm both secret ARN inputs were deliberately configured. Do not print the secret values or publish logs containing credentials.
 
----
+For explicit public HTTPS, verify certificate status/domain coverage and DNS separately; local ARN validation does not query ACM. Refer to the vendor chart upgrade notes when probe, schema, or application behavior changes. Persistence remains disabled, so local Grafana data may disappear on pod replacement.
 
-## AccessDenied on ELB APIs
+## Failed tests or scans
 
-Example:
-```
-AccessDenied: User is not authorized to perform: elasticloadbalancing:DescribeListenerAttributes
-```
+The test command must report real suites and propagate errors. A missing expected test suite is a failure. Provider installation/socket errors are environment failures, not successful tests. Review new scanner findings; do not blanket-ignore them. The one historical Gitleaks exception is an EFS identifier, not a general credential waiver.
 
-Fixes:
-- Ensure the IAM role used by the controller has the correct managed/custom policy.
-- If using IRSA, verify service account annotation matches the IAM role ARN and the trust policy.
+## Destroy dependency failures
 
----
-
-## Pods Pending — No Nodes Available (Fargate profiles)
-
-Cause:
-- Namespace is not included in a Fargate profile; pods have no scheduling target.
-
-Fix:
-- Add namespace to Fargate profile in the EKS module, then terraform apply.
-- Alternatively run workloads in a namespace covered by an existing Fargate profile.
-
----
-
-## Grafana Related Issues
-
-Symptoms
-- Grafana Pod cannot start or crashes with mount errors.
-- Grafana deployment starts but dashboards are not persisted after restart.
-
-1. Grafana Data Persistence
-   - If Grafana starts but dashboards disappear after pod restart, confirm the mount is writable and Grafana is writing to the mounted path (`/var/lib/grafana` or chart-specific path).
-
----
-
-## Clean Destroy / VPC DependencyViolation
-
-`make destroy` runs pre-cleanup (Helm uninstall, K8s resources, VPC endpoints, ALBs, ENIs; removes Helm/K8s from state), state-rm-vpc, terraform destroy, and force-delete-vpc. If destroy fails with `DependencyViolation: The vpc 'vpc-xxx' has dependencies`:
-
-1. **Retry with cleanup** (pre-destroy now cleans VPC endpoints and retries ENI cleanup):
-```bash
-make destroy-retry
-```
-
-2. **Verify resources**:
-```bash
-aws ec2 describe-vpc-endpoints --filters "Name=vpc-id,Values=vpc-xxx" --region us-east-1
-aws ec2 describe-network-interfaces --filters Name=vpc-id,Values=vpc-xxx --region us-east-1
-aws elbv2 describe-load-balancers --region us-east-1  # filter by VPC in console
-```
-
-3. **Last resort** (orphan VPC from state, force-delete from AWS):
-```bash
-bash scripts/state-rm-vpc.sh
-terraform destroy -var-file=terraform.tfvars -refresh=false
-bash scripts/force-delete-vpc.sh
-```
-
----
-
-## State Lock Issues
-
-If using DynamoDB for state locking and you see a stale lock:
-- Inspect the lock in DynamoDB console; remove if no concurrent process is running.
-- Ensure IAM permissions for DynamoDB (PutItem/DeleteItem).
-
----
-
-## kubeconfig / auth issues
-
-Symptoms:
-- aws eks update-kubeconfig fails, or kubectl commands return Unauthorized.
-
-Fix:
-- Ensure AWS CLI credentials used are allowed to call eks:DescribeCluster and sts:GetCallerIdentity.
-- Confirm region and cluster name are correct.
-- If using assumed roles, include --role-arn with update-kubeconfig or ensure your AWS profile is configured to assume the role.
-
----
-
-## ALB Controller / Helm failures
-
-Fixes:
-- Verify Helm chart version and values; consult Helm release history:
-```bash
-helm -n kube-system list
-helm -n kube-system status <release>
-kubectl -n kube-system describe pod <pod>
-kubectl -n kube-system logs <pod>
-```
-- Ensure chart resources are created in the correct namespace and RBAC is applied.
-
----
-
-## Debugging Tips & Useful Commands
-
-- View all pods:
-```bash
-kubectl get pods -A
-```
-
-- View events:
-```bash
-kubectl get events --sort-by=.lastTimestamp
-```
-
-- Describe service:
-```bash
-kubectl describe svc <service> -n <namespace>
-```
-
-- Check ENIs in AWS:
-  - EC2 Console -> Network Interfaces, filter by description/tag
-
-- Terraform debugging:
-```bash
-TF_LOG=DEBUG terraform apply
-```
-
----
-
-If you encounter an issue not covered here, collect the following and open an issue (or attach to your PR):
-- terraform plan output
-- terraform state list (if relevant)
-- kubectl get pods -A and kubectl describe for problem resources
-- logs from relevant pods (controller/application)
-- relevant AWS console screenshots or IDs
+Do not retry through automatic state removal or broad force deletion. Inspect the Terraform error and ownership/dependencies, retain a secure state backup, and read recovery.md. Verify the intended backend, AWS account, and ownership before any manual repair.

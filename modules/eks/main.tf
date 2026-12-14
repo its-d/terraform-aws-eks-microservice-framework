@@ -26,11 +26,11 @@
 ----------------------------
 */
 module "eks" {
-  source  = "terraform-aws-modules/eks/aws"
-  version = "~> 20.0"
+  # Upstream v20.37.2, pinned to an immutable source revision.
+  source = "git::https://github.com/terraform-aws-modules/terraform-aws-eks.git?ref=8a0efdbbc84180a26e0bacfd2b6fcfceac53b3b6"
 
   cluster_name    = "${var.identifier}-eks-cluster"
-  cluster_version = "1.33"
+  cluster_version = var.kubernetes_version
 
   cluster_endpoint_private_access          = true
   cluster_endpoint_public_access           = true

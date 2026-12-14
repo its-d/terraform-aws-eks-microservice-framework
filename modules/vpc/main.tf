@@ -28,8 +28,8 @@ locals {
 }
 
 module "vpc" {
-  source  = "terraform-aws-modules/vpc/aws"
-  version = "~> 5.8"
+  # Upstream v5.21.0, pinned to an immutable source revision.
+  source = "git::https://github.com/terraform-aws-modules/terraform-aws-vpc.git?ref=7c1f791efd61f326ed6102d564d1a65d1eceedf0"
 
   name = "${var.identifier}-${var.environment}-vpc"
   cidr = var.cidr

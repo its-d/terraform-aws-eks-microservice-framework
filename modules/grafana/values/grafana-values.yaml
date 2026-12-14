@@ -12,11 +12,46 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Grafana values: CloudWatch datasource, IRSA, dashboards
+# Grafana values for the CloudWatch data source and IRSA.
 # Region and IRSA role are injected via Terraform
+
+image:
+  sha: c8375d4bd9cdcf5c1fb69c501ed108a775df732778a7e1926f8570ab2b64b88c
+  pullPolicy: Always
+
+rbac:
+  create: false
+
+# Grafana uses the separately projected IRSA token for AWS.
+automountServiceAccountToken: false
+
+admin:
+  existingSecret: ${admin_secret}
+
+extraSecretMounts:
+  - name: grafana-admin
+    secretName: ${admin_secret}
+    mountPath: /run/grafana-admin
+    readOnly: true
+    defaultMode: 288 # 0440, readable by the Grafana fsGroup
+
+# These values are file references. Grafana resolves them inside the process.
+env:
+  GF_SECURITY_ADMIN_USER: '$__file{/run/grafana-admin/admin-user}'
+  GF_SECURITY_ADMIN_PASSWORD: '$__file{/run/grafana-admin/admin-password}'
+
+resources:
+  # Match requests and limits for Fargate Guaranteed QoS.
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: 250m
+    memory: 512Mi
 
 serviceAccount:
   create: true
+  automountServiceAccountToken: false
   name: grafana
   annotations:
     eks.amazonaws.com/role-arn: ${grafana_irsa_arn}
@@ -33,6 +68,12 @@ securityContext:
   runAsGroup: 472
   runAsNonRoot: true
 
+grafana.ini:
+  plugins:
+    # This CloudWatch-only stack does not use the bundled Tempo plugin.
+    disable_plugins: tempo
+    preinstall_disabled: true
+
 datasources:
   datasources.yaml:
     apiVersion: 1
@@ -46,23 +87,6 @@ datasources:
           authType: default
           defaultRegion: ${region}
 
-dashboardProviders:
-  dashboardproviders.yaml:
-    apiVersion: 1
-    providers:
-      - name: default
-        orgId: 1
-        folder: ""
-        type: file
-        disableDeletion: false
-        editable: true
-        options:
-          path: /var/lib/grafana/dashboards/default
-
-dashboards:
-  default:
-    # AWS EKS dashboard from Grafana.com (uses CloudWatch)
-    eks-aws:
-      gnetId: 20577
-      revision: 1
-      datasource: CloudWatch
+# Local CI renders and validates the chart without the optional Helm test pod.
+testFramework:
+  enabled: false

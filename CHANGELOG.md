@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased: public-readiness hardening
+
+- Require explicit non-world-open API CIDRs; make Grafana public ingress opt-in and HTTPS-only.
+- Upgrade the Grafana chart/application baseline; make the EKS minor version explicit and configurable.
+- Add credential-free Terraform, command-safety, and chart/schema checks with observable failures.
+- Pin module sources, CI actions, root provider selections, and workload image digests.
+- Set Fargate resource requests and limits for both workloads. Mount Grafana credentials as files and disable its unused Tempo plugin and default Kubernetes API token.
+- Remove secret creation from planning and force cleanup from normal destroy; remove legacy recovery tools.
+- Correct current operating claims and document upgrade, state/secret, persistence, and live-verification limits.
+
+Read `docs/upgrade.md` before applying to existing infrastructure. No live deployment or migration is certified by these local checks. Earlier entries below describe historical releases, not current readiness.
+
 ## [v0.1.0] - 2025-10-24
 ### 🎯 Initial Stable Release
 - Finalized Terraform AWS EKS Microservice Framework
