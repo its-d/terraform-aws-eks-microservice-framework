@@ -1,6 +1,5 @@
 # --- TERRAFORM ---
 .terraform/
-.terraform.lock.hcl
 *.tfstate
 *.tfstate.*
 .terraform.tfstate.lock.info
@@ -43,10 +42,10 @@ venv/
 # --- CI / LOCAL ENVIRONMENT ---
 .envrc
 .local/
-# fix-security: backend.hcl excluded by *.hcl — never commit real backend config
-# Note: backend.hcl.example and terraform.tfvars.example are NOT ignored (end in .example)
+# Keep backend/local HCL private; track only test suites and the root provider lockfile.
 *.hcl
-*.lock.hcl
+!**/*.tftest.hcl
+!/.terraform.lock.hcl
 .idea/
 .vscode/
 *.code-workspace
@@ -73,3 +72,6 @@ Desktop.ini
 
 # --- OTHER ---
 *.pem
+
+# Generated source inventories
+repomix-output.xml

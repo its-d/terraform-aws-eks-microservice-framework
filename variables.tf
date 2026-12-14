@@ -35,19 +35,25 @@ variable "identifier" {
 
 variable "public_access_cidrs" {
   type        = list(string)
-  description = "CIDRs allowed to reach the public EKS API. Default allows all (IAM is the control)."
-  default     = ["0.0.0.0/0"]
+  description = "Explicit non-world-open CIDRs allowed to reach the public EKS API."
+
+  validation {
+    condition = length(var.public_access_cidrs) > 0 && alltrue([
+      for cidr in var.public_access_cidrs : can(cidrhost(cidr, 0)) && try(tonumber(split("/", cidr)[1]) > 0, false)
+    ])
+    error_message = "Provide at least one valid API CIDR; world-open 0.0.0.0/0 and ::/0 are not allowed."
+  }
 }
 
 variable "grafana_admin_user_arn" {
   type        = string
-  description = "ARN of the Secrets Manager secret storing the Grafana admin username. Created by 'make plan' prompt if missing."
+  description = "ARN of the Secrets Manager secret storing the Grafana admin username. Configure explicitly; make plan never creates secrets."
   default     = ""
 }
 
 variable "grafana_admin_pwd_arn" {
   type        = string
-  description = "ARN of the Secrets Manager secret storing the Grafana admin password. Created by 'make plan' prompt if missing."
+  description = "ARN of the Secrets Manager secret storing the Grafana admin password. Configure explicitly; make plan never creates secrets."
   default     = ""
 }
 
@@ -68,4 +74,27 @@ variable "self_signed_certificate_arn" {
   type        = string
   description = "Deprecated: use certificate_arn. Kept for tfvars compatibility."
   default     = ""
+}
+
+variable "grafana_ingress_enabled" {
+  description = "Explicitly enable public Grafana ALB ingress. Requires HTTPS and an ACM certificate."
+  type        = bool
+  default     = false
+}
+
+variable "kubernetes_version" {
+  description = "EKS minor version. Upgrade existing clusters one minor version at a time."
+  type        = string
+  default     = "1.35"
+
+  validation {
+    condition     = can(regex("^1\\.[0-9]+$", var.kubernetes_version))
+    error_message = "Use an EKS minor version such as 1.35. Verify its AWS support lifecycle before deployment."
+  }
+}
+
+variable "grafana_ingress_cidrs" {
+  description = "Trusted IPv4 source CIDRs for the optional Grafana ALB."
+  type        = list(string)
+  default     = []
 }

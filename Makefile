@@ -1,149 +1,77 @@
-# ==============================
-# Makefile (root-driven Terraform)
-# ==============================
+# Copyright 2025 Darian Lee
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Terraform commands are deliberately thin; deployment remains an operator action.
 .ONESHELL:
 SHELL := /bin/bash
-
-TFVARS  ?= terraform.tfvars
+.SHELLFLAGS := -eu -o pipefail -c
+TFVARS ?= terraform.tfvars
 BACKEND ?= backend.hcl
-TF      := terraform
+TF ?= terraform
 
 _guard_tfvars:
-	@{ \
-	  set -euo pipefail; \
-	  if [ ! -f "$(TFVARS)" ]; then \
-	    echo "Missing $(TFVARS). Copy terraform.tfvars.example and edit."; \
-	    exit 1; \
-	  fi; \
-	}
-
+	@test -f "$(TFVARS)" || { echo "Missing $(TFVARS); copy and edit terraform.tfvars.example." >&2; exit 1; }
 _guard_backend:
-	@{ \
-	  set -euo pipefail; \
-	  if [ ! -f "$(BACKEND)" ]; then \
-	    echo "Missing $(BACKEND). Copy backend.hcl.example and edit."; \
-	    exit 1; \
-	  fi; \
-	}
+	@test -f "$(BACKEND)" || { echo "Missing $(BACKEND); copy and edit backend.hcl.example." >&2; exit 1; }
 
-# Prompt for Grafana credentials if not set; create Secrets Manager secrets and update tfvars
-_setup_grafana_if_needed:
-	@if [ ! -f "$(TFVARS)" ]; then cp terraform.tfvars.example $(TFVARS) 2>/dev/null || true; fi; \
-	HAS_ARN=$$(grep -E 'grafana_admin_user_arn.*=.*"arn:aws:secretsmanager' $(TFVARS) 2>/dev/null | wc -l); \
-	if [ "$$HAS_ARN" -eq 0 ]; then \
-	  echo "============================> Grafana credentials not configured"; \
-	  export TFVARS; \
-	  bash scripts/setup-grafana-secrets.sh; \
-	fi
-
-# Optional: confirm IP for EKS API access (use when restricting public_access_cidrs)
-confirm-ip:
-	@IP="$$(curl -s https://checkip.amazonaws.com 2>/dev/null || echo "unknown")"; \
-	echo "Detected IP: $$IP"; \
-	read -r -p "Enter CIDR to allow (e.g. $$IP/32): " CIDR; \
-	[ -z "$$CIDR" ] && CIDR="$$IP/32"; \
-	echo "Update public_access_cidrs = [\"$$CIDR\"] in $(TFVARS)"
-
-# --- Core ---
 init: _guard_backend
-	@echo "🚀 Initializing Terraform with backend $(BACKEND)"
-	@$(TF) init -upgrade -reconfigure -backend-config=$(BACKEND)
-	@echo "============================> Terraform initialized"
-
+	@"$(TF)" init -input=false -reconfigure -lockfile=readonly -backend-config="$(BACKEND)"
+init-test:
+	@"$(TF)" init -backend=false -input=false -lockfile=readonly
 plan: _guard_tfvars
-	@$(MAKE) -s _setup_grafana_if_needed
-	@echo "============================> Planning"
-	@$(TF) plan -var-file=$(TFVARS) -out=plan.tfplan
-
+	@"$(TF)" plan -input=false -var-file="$(TFVARS)" -out=plan.tfplan
 apply:
-	@echo "============================> Applying"
-	@$(TF) apply "plan.tfplan"
-
+	@"$(TF)" apply plan.tfplan
+destroy-plan: _guard_tfvars
+	@"$(TF)" plan -destroy -input=false -var-file="$(TFVARS)" -out=destroy.tfplan
 destroy: _guard_tfvars
-	@echo "============================> Pre-destroy cleanup"
-	@bash scripts/pre-destroy-cleanup.sh
-	@echo "============================> Removing VPC from state (prevents DependencyViolation)"
-	@bash scripts/state-rm-vpc.sh
-	@echo "============================> Destroying"
-	@$(TF) destroy -var-file=$(TFVARS) -refresh=false -lock-timeout=5m
-	@echo "============================> Force-deleting orphaned VPC"
-	@bash scripts/force-delete-vpc.sh
+	@"$(TF)" destroy -var-file="$(TFVARS)" -lock-timeout=5m
+# Compatibility name: recovery is no longer executed automatically.
+destroy-retry:
+	@echo "Automatic force cleanup is disabled. See docs/recovery.md before deliberate recovery." >&2
+	@exit 2
 
-# Re-run cleanup and destroy (use when destroy failed on VPC DependencyViolation)
-destroy-retry: _guard_tfvars
-	@echo "============================> Retry: pre-destroy cleanup"
-	@bash scripts/pre-destroy-cleanup.sh
-	@echo "============================> Removing VPC from state"
-	@bash scripts/state-rm-vpc.sh
-	@echo "============================> Destroying"
-	@$(TF) destroy -var-file=$(TFVARS) -refresh=false -lock-timeout=5m
-	@echo "============================> Force-deleting orphaned VPC"
-	@bash scripts/force-delete-vpc.sh
-
-# --- Utility ---
-validate:
-	@echo "============================> Validating"
-	@$(TF) validate
-
+confirm-ip:
+	@IP="$$(curl --fail --silent --show-error https://checkip.amazonaws.com)"; \
+	 echo "Set public_access_cidrs = [\"$$IP/32\"] in $(TFVARS). This target does not edit files."
 outputs:
-	@$(TF) output 2>/dev/null || echo "No outputs (run apply first)"
-
+	@"$(TF)" output
 grafana-url:
-	@echo "Grafana URL: Get from AWS Console -> EC2 -> Load Balancers (ALB for monitoring namespace)"
-	@$(TF) output -raw cluster_name 2>/dev/null && echo "Cluster: $$(terraform output -raw cluster_name)" || true
-
-# --- Quality ---
+	@echo "Default access: kubectl -n monitoring port-forward svc/grafana 3000:80"
+	@echo "Then open http://127.0.0.1:3000. Public ingress is explicit and requires HTTPS."
+validate:
+	@"$(TF)" validate
 fmt:
-	@echo "============================> Formatting"
-	@$(TF) fmt -recursive
-
-lint:
-	@echo "============================> Running pre-commit"
-	@pre-commit run --all-files
-
-docs:
-	@echo "============================> Generating module docs"
-	@for d in modules/*; do \
-	  [ -d "$$d" ] && terraform-docs markdown table $$d > $$d/README.md 2>/dev/null || true; \
-	done
-
-# --- Tests ---
+	@"$(TF)" fmt -recursive
+fmt-check:
+	@"$(TF)" fmt -check -recursive -diff
 test:
-	@echo "============================> Running Terraform tests"
-	@for dir in modules/vpc modules/iam modules/iam_irsa modules/eks; do \
-	  [ -d "$$dir" ] && [ -n "$$(find $$dir -maxdepth 1 -name '*.tftest.hcl' -print -quit)" ] && \
-	    (cd $$dir && $(TF) init -backend=false -input=false >/dev/null && $(TF) test) || true; \
-	done
-	@echo "============================> Tests complete"
-
-# --- Clean ---
+	@TF="$(TF)" bash scripts/test-terraform.sh
+test-chart:
+	@TF="$(TF)" python3 scripts/check-grafana-chart.py
+test-scripts:
+	@python3 -m unittest discover -s tests -p 'test_*.py' -v
+security:
+	@checkov -d . --framework terraform github_actions --skip-download --skip-results-upload --download-external-modules false --skip-path '\.terraform' --quiet
+	@gitleaks git . --redact=100 --no-banner
+lint:
+	@pre-commit run --all-files
 clean:
-	@echo "============================> Cleaning"
-	@rm -rf .terraform .terraform.lock.hcl plan*.tfplan
-
-# --- Help ---
+	@rm -rf .terraform plan.tfplan destroy.tfplan
 help:
-	@echo "Available targets:"
-	@echo ""
-	@echo "Core:"
-	@echo "  init    - Initialize Terraform (requires backend.hcl)"
-	@echo "  plan    - Plan (prompts for Grafana creds if needed)"
-	@echo "  apply   - Apply plan"
-	@echo "  destroy       - Pre-cleanup + destroy"
-	@echo "  destroy-retry - Re-cleanup + destroy (when VPC DependencyViolation)"
-	@echo ""
-	@echo "Utility:"
-	@echo "  outputs     - Show Terraform outputs"
-	@echo "  grafana-url - Show Grafana access info"
-	@echo "  validate    - Validate config"
-	@echo "  fmt         - Format Terraform files"
-	@echo "  lint        - Run pre-commit"
-	@echo "  docs        - Generate module docs"
-	@echo "  test        - Run Terraform tests"
-	@echo "  clean       - Remove caches and plan files"
-	@echo ""
-	@echo "Optional:"
-	@echo "  confirm-ip  - Helper to set public_access_cidrs"
-
-.PHONY: init plan apply destroy destroy-retry validate fmt lint docs test clean help outputs grafana-url confirm-ip _guard_tfvars _guard_backend _setup_grafana_if_needed
+	@echo "Setup: init, init-test; review: fmt-check, validate, test, test-scripts, security"
+	@echo "Operate deliberately: plan, apply, destroy-plan, destroy"
+	@echo "Utilities: confirm-ip, outputs, grafana-url, fmt, lint, clean"
+.PHONY: _guard_tfvars _guard_backend init init-test plan apply destroy-plan destroy destroy-retry confirm-ip outputs grafana-url validate fmt fmt-check test test-scripts test-chart security lint clean help
 .DEFAULT_GOAL := help

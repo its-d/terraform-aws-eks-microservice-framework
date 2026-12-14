@@ -49,3 +49,9 @@ variable "public_access_cidrs" {
   type        = list(string)
   description = "Allowed CIDRs for public EKS API access (only used if public access is enabled). Required."
 }
+
+variable "kubernetes_version" {
+  type        = string
+  description = "Supported EKS minor version, explicitly controlled by the root."
+  default     = "1.35"
+}

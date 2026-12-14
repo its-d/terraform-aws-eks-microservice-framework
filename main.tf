@@ -19,7 +19,7 @@ Terraform Settings
 -------------------------
 */
 terraform {
-  required_version = ">= 1.5.0"
+  required_version = ">= 1.7.0"
 
   required_providers {
     aws = {
@@ -34,10 +34,6 @@ terraform {
       source  = "hashicorp/kubernetes"
       version = "~> 2.29"
     }
-    null = {
-      source  = "hashicorp/null"
-      version = "~> 3.2"
-    }
     time = {
       source  = "hashicorp/time"
       version = "~> 0.11"
@@ -47,32 +43,11 @@ terraform {
   backend "s3" {}
 }
 
-/*
--------------------------
-Data Source helpers for EKS cluster access
--------------------------
-*/
-resource "null_resource" "write_kubeconfig" {
-  triggers = {
-    cluster = module.eks.cluster_name
-    region  = var.region
-  }
-
-  depends_on = [module.eks]
-
-  provisioner "local-exec" {
-    command = "aws eks update-kubeconfig --name ${module.eks.cluster_name} --region ${var.region}"
-  }
-}
-
 # Wait for EKS cluster and CoreDNS to be ready before Helm releases
 resource "time_sleep" "wait_for_eks" {
   create_duration = "180s"
 
-  depends_on = [
-    module.eks,
-    null_resource.write_kubeconfig
-  ]
+  depends_on = [module.eks]
 }
 
 data "aws_eks_cluster" "eks" {
@@ -131,6 +106,7 @@ module "eks" {
   cluster_role_arn       = module.iam.cluster_role_arn
   pod_execution_role_arn = module.iam.pod_execution_role_arn
   public_access_cidrs    = var.public_access_cidrs
+  kubernetes_version     = var.kubernetes_version
   depends_on             = [module.vpc]
 }
 
@@ -170,6 +146,8 @@ module "grafana" {
   source                = "./modules/grafana"
   region                = var.region
   enable_https          = var.enable_https
+  ingress_enabled       = var.grafana_ingress_enabled
+  ingress_cidrs         = var.grafana_ingress_cidrs
   grafana_user_arn      = var.grafana_admin_user_arn
   grafana_pwd_arn       = var.grafana_admin_pwd_arn
   certificate_arn       = var.certificate_arn
@@ -189,4 +167,21 @@ module "vpc" {
   environment = var.environment
   identifier  = var.identifier
   common_tags = local.common_tags
+}
+
+# Validate the root contract even when Grafana is disabled by missing secret ARNs.
+resource "terraform_data" "grafana_configuration" {
+  lifecycle {
+    precondition {
+      condition     = (var.grafana_admin_user_arn == "") == (var.grafana_admin_pwd_arn == "")
+      error_message = "Set both Grafana secret ARNs, or leave both empty to disable Grafana."
+    }
+    precondition {
+      condition = !var.grafana_ingress_enabled || (
+        var.grafana_admin_user_arn != "" && var.grafana_admin_pwd_arn != "" && var.enable_https &&
+        can(regex("^arn:aws[a-z-]*:acm:[a-z0-9-]+:[0-9]{12}:certificate/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.certificate_arn)) && try(split(":", var.certificate_arn)[3] == var.region, false)
+      )
+      error_message = "Public Grafana ingress requires both secret ARNs, enable_https=true, and an ACM certificate ARN in the deployment region."
+    }
+  }
 }

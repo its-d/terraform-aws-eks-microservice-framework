@@ -43,3 +43,23 @@ variable "grafana_pwd_arn" {
   description = "ARN of the secret storing the Grafana admin password"
   type        = string
 }
+
+variable "ingress_enabled" {
+  description = "Enable public ALB ingress only with valid HTTPS configuration."
+  type        = bool
+  default     = false
+}
+
+variable "ingress_cidrs" {
+  description = "Trusted IPv4 source CIDRs for the optional Grafana ALB."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for cidr in var.ingress_cidrs :
+      can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) > 0, false)
+    ])
+    error_message = "Grafana ingress CIDRs must be valid IPv4 CIDRs with a prefix length greater than zero."
+  }
+}

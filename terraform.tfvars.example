@@ -2,7 +2,7 @@
 # Example terraform.tfvars
 # -----------------------------------------------------------------------------
 # Copy to terraform.tfvars and fill in. Do NOT commit terraform.tfvars.
-# Run 'make plan' — it will prompt for Grafana credentials if not set.
+# Configure existing Grafana secret ARNs, or leave both blank.
 ###############################################################################
 
 region              = "us-east-1"   # AWS region
@@ -10,13 +10,22 @@ identifier          = "myapp"       # Short prefix for resource names
 environment         = "dev"        # Optional; default "dev"
 owner               = ""           # Optional; default "terraform"
 
-# EKS API access (default allows all; set to restrict by IP)
-# public_access_cidrs = ["0.0.0.0/0"]
+# Required: replace this documentation-only address with your actual public IP/CIDR.
+public_access_cidrs = ["203.0.113.10/32"]
 
-# Grafana — created by 'make plan' prompt if empty
+# Verify AWS support before deployment. Upgrade existing EKS clusters one minor at a time.
+kubernetes_version = "1.35"
+
+# Grafana is disabled when both ARNs are empty; planning never creates secrets.
 grafana_admin_user_arn = ""
 grafana_admin_pwd_arn  = ""
 
-# Optional HTTPS for Grafana
+# Public ingress is disabled; use kubectl port-forward for local access.
+grafana_ingress_enabled = false
+
+# Public ingress requires enable_https=true and an ACM certificate in this region.
 enable_https   = false
 certificate_arn = ""
+
+# For explicit Grafana HTTPS ingress, replace these with trusted client networks.
+# grafana_ingress_cidrs = ["203.0.113.10/32"]
